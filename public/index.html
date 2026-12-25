@@ -15,10 +15,15 @@
   <aside id="panel">
     <header>
       <h1>locamille</h1>
-      <select id="device" aria-label="Appareil"></select>
     </header>
 
+    <section class="card">
+      <h2>Téléphones</h2>
+      <ul id="devices" class="devices"></ul>
+    </section>
+
     <section id="status" class="card">
+      <div class="row"><h2 id="sel-name">–</h2><button id="rename" class="link" hidden>Renommer</button></div>
       <div id="seen" class="seen">Chargement…</div>
       <div class="stats">
         <div><span class="label">Batterie</span><span id="batt">–</span></div>
@@ -52,6 +57,19 @@
       <ul id="history" class="list"></ul>
     </section>
   </aside>
+
+  <dialog id="namer">
+    <form method="dialog" id="namer-form">
+      <h3 id="namer-title">📱 Nouveau téléphone détecté</h3>
+      <p id="namer-info" class="muted small"></p>
+      <label for="namer-input">Comment l'appeler ?</label>
+      <input id="namer-input" maxlength="40" placeholder="ex. Tel de Léo" autocomplete="off" required>
+      <div class="actions">
+        <button type="button" id="namer-later" class="ghost">Plus tard</button>
+        <button type="submit" id="namer-save">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>

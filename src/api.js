@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { lastPosition, track, devices, zoneEvents } from './db.js';
+import { lastPosition, track, devices, zoneEvents, setLabel } from './db.js';
 import { isHome, distanceM } from './geofence.js';
 import { config } from './config.js';
 
@@ -49,7 +49,30 @@ api.get(
 api.get(
   '/devices',
   wrap(async (_req, res) => {
-    res.json(await devices());
+    const t = nowS();
+    const home = config.home;
+    res.json(
+      (await devices()).map((d) => ({
+        ...d,
+        age_s: t - d.tst,
+        stale: t - d.tst > config.staleMinutes * 60,
+        at_home: isHome(home, d),
+      })),
+    );
+  }),
+);
+
+// Nommer / renommer un téléphone. JSON obligatoire : un formulaire d'un autre site
+// ne peut pas envoyer ce Content-Type sans pré-vol CORS (protection CSRF).
+api.post(
+  '/devices/label',
+  wrap(async (req, res) => {
+    if (!req.is('application/json')) return res.status(415).json({ error: 'JSON attendu' });
+    const user = q(req.body?.user);
+    const device = q(req.body?.device);
+    const label = q(req.body?.label)?.slice(0, 40);
+    if (!user || !device || !label) return res.status(400).json({ error: 'user, device et label requis' });
+    res.json(await setLabel(user, device, label));
   }),
 );
 

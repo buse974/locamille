@@ -37,12 +37,38 @@ export async function track(user, device, since, limit = 5000) {
   return rows;
 }
 
+// Un téléphone par ligne : dernière position + nom donné (null = jamais nommé).
 export async function devices() {
   const { rows } = await pool.query(
-    `SELECT "user", device, max(tst) AS last_tst, count(*)::int AS points
-     FROM positions GROUP BY "user", device ORDER BY last_tst DESC`,
+    `SELECT DISTINCT ON (p."user", p.device)
+            p."user", p.device, p.lat, p.lon, p.tst, p.acc, p.batt, p.vel,
+            l.label, l.color,
+            (SELECT min(tst) FROM positions f WHERE f."user" = p."user" AND f.device = p.device) AS first_tst
+     FROM positions p
+     LEFT JOIN device_labels l ON l."user" = p."user" AND l.device = p.device
+     ORDER BY p."user", p.device, p.tst DESC`,
   );
-  return rows;
+  return rows.sort((a, b) => b.tst - a.tst);
+}
+
+const PALETTE = ['#2563eb', '#db2777', '#16a34a', '#ea580c', '#7c3aed', '#0891b2', '#ca8a04', '#dc2626'];
+
+export async function setLabel(user, device, label) {
+  const { rows } = await pool.query(
+    `SELECT color FROM device_labels WHERE "user" = $1 AND device = $2`,
+    [user, device],
+  );
+  let color = rows[0]?.color;
+  if (!color) {
+    const used = (await pool.query(`SELECT color FROM device_labels`)).rows.map((r) => r.color);
+    color = PALETTE.find((c) => !used.includes(c)) ?? PALETTE[used.length % PALETTE.length];
+  }
+  await pool.query(
+    `INSERT INTO device_labels ("user", device, label, color) VALUES ($1, $2, $3, $4)
+     ON CONFLICT ("user", device) DO UPDATE SET label = EXCLUDED.label, updated_at = now()`,
+    [user, device, label, color],
+  );
+  return { user, device, label, color };
 }
 
 export async function insertZoneEvent(user, device, event, tst) {

@@ -1,16 +1,24 @@
 'use strict';
 
 const POLL_MS = 20000;
+const DEFAULT_COLOR = '#6b7280';
 const $ = (id) => document.getElementById(id);
 
 const state = {
   cfg: { home: null, staleMinutes: 30, trackHours: 6 },
   hours: Number(localStorage.getItem('hours')) || 6,
-  user: null,
-  device: null,
+  devices: [],
+  sel: localStorage.getItem('sel'), // "user|device"
   points: [],
   fitted: false,
+  snoozed: new Set(JSON.parse(sessionStorage.getItem('snoozed') || '[]')),
+  naming: null, // appareil en cours de nommage
 };
+
+const keyOf = (d) => `${d.user}|${d.device}`;
+const selected = () => state.devices.find((d) => keyOf(d) === state.sel) ?? null;
+const nameOf = (d) => d.label || `Nouveau : ${d.device}`;
+const colorOf = (d) => d.color || DEFAULT_COLOR;
 
 // ---------- carte ----------
 const map = L.map('map', { zoomControl: true }).setView([46.6, 2.4], 6);
@@ -19,14 +27,13 @@ L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
   attribution: '&copy; contributeurs OpenStreetMap',
 }).addTo(map);
 
-const trackLine = L.polyline([], { color: '#2563eb', weight: 3, opacity: 0.7 }).addTo(map);
-const accCircle = L.circle([0, 0], { radius: 0, color: '#2563eb', weight: 1, fillOpacity: 0.12 });
-const marker = L.circleMarker([0, 0], { radius: 8, color: '#fff', weight: 2, fillColor: '#2563eb', fillOpacity: 1 });
+const trackLine = L.polyline([], { weight: 3, opacity: 0.75 }).addTo(map);
+const accCircle = L.circle([0, 0], { radius: 0, weight: 1, fillOpacity: 0.12 });
 const selMarker = L.circleMarker([0, 0], { radius: 6, color: '#f59e0b', weight: 3, fillOpacity: 0 });
+const devLayers = new Map(); // key -> circleMarker
 
 // ---------- format ----------
-const fmtTime = (tst) =>
-  new Date(tst * 1000).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const fmtTime = (tst) => new Date(tst * 1000).toLocaleString('fr-FR', { hour: '2-digit', minute: '2-digit' });
 const fmtDateTime = (tst) =>
   new Date(tst * 1000).toLocaleString('fr-FR', {
     weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
@@ -56,33 +63,128 @@ async function get(path, params = {}) {
   return r.json();
 }
 
-// ---------- appareils ----------
-async function loadDevices() {
-  const list = await get('api/devices');
-  const sel = $('device');
-  const saved = localStorage.getItem('device');
-  sel.innerHTML = list.length
-    ? list.map((d) => {
-        const v = `${d.user}|${d.device}`;
-        return `<option value="${esc(v)}">${esc(d.user)} / ${esc(d.device)}</option>`;
-      }).join('')
-    : '<option value="">Aucun appareil</option>';
-  sel.hidden = list.length <= 1;
-  const pick = list.find((d) => `${d.user}|${d.device}` === saved) ?? list[0];
-  if (pick) {
-    sel.value = `${pick.user}|${pick.device}`;
-    state.user = pick.user;
-    state.device = pick.device;
+async function post(path, body) {
+  const r = await fetch(path, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${path} : HTTP ${r.status}`);
+  return r.json();
+}
+
+// ---------- téléphones ----------
+function renderDevices() {
+  const ul = $('devices');
+  if (!state.devices.length) {
+    ul.innerHTML = '<li class="muted" style="cursor:default;grid-template-columns:1fr">Aucun téléphone pour l\'instant</li>';
+  } else {
+    ul.innerHTML = state.devices
+      .map((d) => {
+        const sub = d.stale ? `<span class="bad">⚠ ${fmtAgo(d.age_s)}</span>` : fmtAgo(d.age_s);
+        const home = state.cfg.home ? ` · ${d.at_home ? 'maison' : 'absent'}` : '';
+        return (
+          `<li data-k="${esc(keyOf(d))}" class="${keyOf(d) === state.sel ? 'sel' : ''}">` +
+          `<span class="dot" style="background:${esc(colorOf(d))}"></span>` +
+          `<span><span class="name">${esc(nameOf(d))}</span>${d.label ? '' : '<span class="new">à nommer</span>'}` +
+          `<br><span class="sub">${sub}${home}</span></span>` +
+          `<span class="right ${battClass(d.batt)}">${fmtBatt(d.batt)}</span></li>`
+        );
+      })
+      .join('');
+  }
+
+  // Marqueurs : un par téléphone, nom affiché en permanence.
+  const seen = new Set();
+  for (const d of state.devices) {
+    const k = keyOf(d);
+    seen.add(k);
+    const c = d.stale ? '#dc2626' : colorOf(d);
+    let m = devLayers.get(k);
+    if (!m) {
+      m = L.circleMarker([d.lat, d.lon], { radius: 8, color: '#fff', weight: 2, fillOpacity: 1 }).addTo(map);
+      m.bindTooltip('', { permanent: true, direction: 'top', offset: [0, -8], className: 'dev-label' });
+      m.on('click', () => select(k));
+      devLayers.set(k, m);
+    }
+    m.setLatLng([d.lat, d.lon]).setStyle({ fillColor: c });
+    m.setTooltipContent(esc(nameOf(d)));
+    const el = m.getTooltip().getElement();
+    if (el) el.style.color = colorOf(d);
+  }
+  for (const [k, m] of devLayers) {
+    if (!seen.has(k)) {
+      m.remove();
+      devLayers.delete(k);
+    }
   }
 }
 
-$('device').addEventListener('change', (e) => {
-  const [u, d] = e.target.value.split('|');
-  state.user = u;
-  state.device = d;
+$('devices').addEventListener('click', (e) => {
+  const li = e.target.closest('li[data-k]');
+  if (li) select(li.dataset.k);
+});
+
+function select(k) {
+  if (k === state.sel) return;
+  state.sel = k;
   state.fitted = false;
-  localStorage.setItem('device', e.target.value);
+  localStorage.setItem('sel', k);
+  map.removeLayer(selMarker);
   refresh();
+}
+
+// ---------- nommage ----------
+const dlg = $('namer');
+
+function openNamer(d, isNew) {
+  state.naming = d;
+  $('namer-title').textContent = isNew ? '📱 Nouveau téléphone détecté' : '✏️ Renommer le téléphone';
+  $('namer-info').textContent =
+    `Compte « ${d.user} », appareil « ${d.device} » · premier envoi ${fmtDateTime(d.first_tst ?? d.tst)}`;
+  $('namer-input').value = d.label || '';
+  $('namer-later').textContent = isNew ? 'Plus tard' : 'Annuler';
+  dlg.showModal();
+  $('namer-input').focus();
+}
+
+function maybeAskName() {
+  if (dlg.open) return;
+  const d = state.devices.find((x) => !x.label && !state.snoozed.has(keyOf(x)));
+  if (d) openNamer(d, true);
+}
+
+$('namer-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const d = state.naming;
+  const label = $('namer-input').value.trim();
+  if (!d || !label) return;
+  try {
+    const saved = await post('api/devices/label', { user: d.user, device: d.device, label });
+    Object.assign(d, saved);
+    dlg.close();
+    if (!state.sel) state.sel = keyOf(d);
+    renderDevices();
+    refresh();
+  } catch (err) {
+    alert(`Impossible d'enregistrer : ${err.message}`);
+  }
+});
+
+$('namer-later').addEventListener('click', () => {
+  const d = state.naming;
+  if (d && !d.label) {
+    state.snoozed.add(keyOf(d));
+    sessionStorage.setItem('snoozed', JSON.stringify([...state.snoozed]));
+  }
+  dlg.close();
+  setTimeout(maybeAskName, 300); // d'autres téléphones à nommer ?
+});
+
+$('rename').addEventListener('click', () => {
+  const d = selected();
+  if (d) openNamer(d, !d.label);
 });
 
 // ---------- période ----------
@@ -99,17 +201,21 @@ document.querySelectorAll('#period button').forEach((b) =>
   }),
 );
 
-// ---------- rendu ----------
-function renderLast(last) {
+// ---------- appareil sélectionné ----------
+function renderLast(d, last) {
   const box = $('status');
+  $('sel-name').textContent = d ? nameOf(d) : '–';
+  $('rename').hidden = !d;
   if (!last) {
     $('seen').textContent = 'Aucune position reçue pour l\'instant';
     box.classList.remove('stale');
+    map.removeLayer(accCircle);
     return;
   }
-  $('seen').textContent = `Vu ${fmtAgo(last.age_s)} · ${fmtDateTime(last.tst)}`;
+  $('seen').textContent = last.stale
+    ? `⚠ Position ancienne : vu ${fmtAgo(last.age_s)}`
+    : `Vu ${fmtAgo(last.age_s)} · ${fmtDateTime(last.tst)}`;
   box.classList.toggle('stale', last.stale);
-  if (last.stale) $('seen').textContent = `⚠ Position ancienne : vu ${fmtAgo(last.age_s)}`;
 
   const b = $('batt');
   b.textContent = fmtBatt(last.batt);
@@ -124,26 +230,30 @@ function renderLast(last) {
     h.className = last.at_home ? 'ok' : '';
   }
 
-  const ll = [last.lat, last.lon];
-  marker.setLatLng(ll).addTo(map);
-  marker.setStyle({ fillColor: last.stale ? '#dc2626' : '#2563eb' });
-  accCircle.setLatLng(ll).setRadius(last.acc || 0).addTo(map);
-  marker.bindPopup(
-    `<b>${esc(fmtDateTime(last.tst))}</b><br>` +
+  const c = colorOf(d);
+  accCircle.setLatLng([last.lat, last.lon]).setRadius(last.acc || 0).setStyle({ color: c }).addTo(map);
+  devLayers.get(keyOf(d))?.bindPopup(
+    `<b>${esc(nameOf(d))}</b><br>${esc(fmtDateTime(last.tst))}<br>` +
       `Batterie : ${fmtBatt(last.batt)}<br>Vitesse : ${fmtVel(last.vel)}<br>Précision : ${fmtAcc(last.acc)}`,
   );
 }
 
-function renderTrack(points, last) {
+function fitAll() {
+  const pts = state.devices.map((d) => [d.lat, d.lon]);
+  if (pts.length > 1) map.fitBounds(pts, { padding: [40, 40], maxZoom: 16 });
+  else if (pts.length === 1) map.setView(pts[0], 16);
+}
+
+function renderTrack(d, points) {
   state.points = points;
-  trackLine.setLatLngs(points.map((p) => [p.lat, p.lon]));
-  if (!state.fitted) {
+  trackLine.setLatLngs(points.map((p) => [p.lat, p.lon])).setStyle({ color: d ? colorOf(d) : DEFAULT_COLOR });
+  if (!state.fitted && d) {
     if (points.length > 1) map.fitBounds(trackLine.getBounds(), { padding: [30, 30], maxZoom: 17 });
-    else if (last) map.setView([last.lat, last.lon], 16);
-    if (last) state.fitted = true;
+    else map.setView([d.lat, d.lon], 16);
+    state.fitted = true;
   }
 
-  $('count').textContent = points.length ? `(${points.length} point${points.length > 1 ? "s" : ""})` : '';
+  $('count').textContent = points.length ? `(${points.length} point${points.length > 1 ? 's' : ''})` : '';
   const ul = $('history');
   if (!points.length) {
     ul.innerHTML = '<li class="muted">Aucune position sur la période</li>';
@@ -153,10 +263,10 @@ function renderTrack(points, last) {
   let day = '';
   for (let i = points.length - 1; i >= 0; i--) {
     const p = points[i];
-    const d = fmtDay(p.tst);
-    if (d !== day) {
-      day = d;
-      html += `<li class="muted small" style="cursor:default;grid-template-columns:1fr">${esc(d)}</li>`;
+    const dd = fmtDay(p.tst);
+    if (dd !== day) {
+      day = dd;
+      html += `<li class="muted small" style="cursor:default;grid-template-columns:1fr">${esc(dd)}</li>`;
     }
     html +=
       `<li data-i="${i}"><span class="t">${fmtTime(p.tst)}</span>` +
@@ -208,31 +318,51 @@ function renderZone(events) {
   if (!state.cfg.home) return;
   $('zone-card').hidden = false;
   $('zone').innerHTML = events.length
-    ? events.map((e) =>
-        `<li><span class="t">${esc(fmtDateTime(e.tst))}</span><span class="d"></span>` +
-        `<span class="${e.event === 'enter' ? 'ok' : 'warn'}">${e.event === 'enter' ? 'Arrivée' : 'Départ'}</span></li>`,
-      ).join('')
+    ? events
+        .map(
+          (e) =>
+            `<li><span class="t">${esc(fmtDateTime(e.tst))}</span><span class="d"></span>` +
+            `<span class="${e.event === 'enter' ? 'ok' : 'warn'}">${e.event === 'enter' ? 'Arrivée' : 'Départ'}</span></li>`,
+        )
+        .join('')
     : '<li class="muted">Aucun mouvement sur la période</li>';
 }
 
 // ---------- boucle ----------
 let busy = false;
+let firstLoad = true;
 async function refresh() {
   if (busy) return;
   busy = true;
   try {
-    if (!state.device) await loadDevices();
-    const sel = { user: state.user, device: state.device };
-    const since = Math.floor(Date.now() / 1000) - state.hours * 3600;
-    const [last, points, events] = await Promise.all([
-      get('api/last', sel),
-      get('api/track', { ...sel, since }),
-      state.cfg.home ? get('api/zone-events', { ...sel, since }) : Promise.resolve([]),
-    ]);
-    renderLast(last);
-    renderTrack(points, last);
-    renderBattery(points);
-    renderZone(events);
+    state.devices = await get('api/devices');
+    if (!selected()) state.sel = state.devices[0] ? keyOf(state.devices[0]) : null;
+    renderDevices();
+    if (firstLoad && state.devices.length > 1) {
+      fitAll();
+      state.fitted = true;
+    }
+    firstLoad = false;
+
+    const d = selected();
+    if (d) {
+      const sel = { user: d.user, device: d.device };
+      const since = Math.floor(Date.now() / 1000) - state.hours * 3600;
+      const [last, points, events] = await Promise.all([
+        get('api/last', sel),
+        get('api/track', { ...sel, since }),
+        state.cfg.home ? get('api/zone-events', { ...sel, since }) : Promise.resolve([]),
+      ]);
+      renderLast(d, last);
+      renderTrack(d, points);
+      renderBattery(points);
+      renderZone(events);
+    } else {
+      renderLast(null, null);
+      renderTrack(null, []);
+      renderBattery([]);
+    }
+    maybeAskName();
   } catch (err) {
     console.error(err);
     $('seen').textContent = `Erreur de chargement (${err.message})`;

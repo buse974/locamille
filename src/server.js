@@ -27,7 +27,8 @@ app.use((err, req, res, _next) => {
     console.warn('[pub] JSON invalide, ignoré');
     return res.status(200).json([]);
   }
-  console.error(err);
+  if ((err.status || 500) >= 500) console.error(err);
+  else console.warn(`[${req.method} ${req.path}] ${err.status} ${err.message}`);
   res.status(err.status || 500).json({ error: err.expose ? err.message : 'erreur serveur' });
 });
 

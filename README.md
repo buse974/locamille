@@ -17,6 +17,10 @@ Réglages → Connexion :
 - **DeviceID** : par ex. `iphone`. Il est envoyé dans l'en-tête `X-Limit-D` et devient `device` en base. Par défaut, c'est le `tid`
 - **TrackerID** (`tid`) : 2 lettres, utilisé seulement si rien d'autre n'identifie l'appareil
 
+### Plusieurs téléphones (toute la famille)
+
+Chaque téléphone utilise **le même login** OwnTracks, mais un **DeviceID différent** (`tel-leo`, `tel-papa`…). Quand un téléphone inconnu envoie sa première position, la carte propose de le nommer (« Tel de Léo »). On peut le renommer à tout moment avec le lien « Renommer ». Tous les téléphones s'affichent en même temps sur la carte, chacun avec sa couleur. Un clic sur l'un d'eux affiche sa trace et son historique.
+
 Mode de suivi conseillé : *Significant* (économe en batterie) ou *Move* (précis, consomme plus).
 
 ## Contrat `/pub`
@@ -32,7 +36,8 @@ Tous les paramètres sont optionnels. Sans `user` ni `device`, tous les appareil
 - `GET /api/last?user=&device=` : dernière position, avec `age_s`, `stale`, `at_home` et `home_distance_m`
 - `GET /api/track?user=&device=&since=` : points depuis `since` (timestamp unix). Par défaut, les `TRACK_HOURS` dernières heures
 - `GET /api/zone-events?user=&device=&since=` : entrées et sorties de la zone maison
-- `GET /api/devices` : liste des couples user/device
+- `GET /api/devices` : un téléphone par ligne, avec sa dernière position, son nom (`label`, `null` s'il n'a jamais été nommé) et sa couleur
+- `POST /api/devices/label` : `{"user","device","label"}` pour nommer ou renommer. `Content-Type: application/json` est obligatoire
 - `GET /api/config` : maison et seuils
 
 ## Variables d'environnement
