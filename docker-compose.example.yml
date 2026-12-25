@@ -10,10 +10,11 @@ services:
       - NODE_ENV=production
       - TZ=Europe/Paris
       - RETENTION_DAYS=${RETENTION_DAYS:-30}
-      - STALE_MINUTES=${STALE_MINUTES:-30}
-      - HOME_LAT=${HOME_LAT:-}
-      - HOME_LON=${HOME_LON:-}
-      - HOME_RADIUS_M=${HOME_RADIUS_M:-150}
+      - APP_URL=https://locamille.51.77.223.61.nip.io
+      - NTFY_URL=https://ntfy.51.77.223.61.nip.io
+      - NTFY_TOPIC=locamille
+      - NTFY_TOKEN=${NTFY_TOKEN:-}
+      - GEOCODER=${GEOCODER:-nominatim}
     networks:
       - traefik-public
     labels:

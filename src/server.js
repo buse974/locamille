@@ -2,7 +2,8 @@ import express from 'express';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { config } from './config.js';
-import { pool, purge } from './db.js';
+import { pool, purge, listPlaces, createPlace } from './db.js';
+import { checkStale } from './alerts.js';
 import { migrate } from './migrate.js';
 import { owntracks } from './owntracks.js';
 import { api } from './api.js';
@@ -33,6 +34,13 @@ app.use((err, req, res, _next) => {
 });
 
 await migrate();
+
+// Ancien réglage HOME_LAT/HOME_LON : crée le lieu « Maison » s'il n'existe aucun lieu.
+if (config.legacyHome && !(await listPlaces()).length) {
+  await createPlace({ name: 'Maison', icon: '🏠', ...config.legacyHome, notify: true });
+  console.info('[lieux] lieu « Maison » créé depuis HOME_LAT/HOME_LON');
+}
+const staleTimer = setInterval(() => checkStale().catch((e) => console.error('[stale]', e)), 5 * 60 * 1000);
 const runPurge = () =>
   purge(config.retentionDays)
     .then((n) => n && console.info(`[purge] ${n} lignes supprimées (> ${config.retentionDays} j)`))
@@ -44,6 +52,7 @@ const server = app.listen(config.port, () => console.log(`locamille sur le port 
 
 const stop = () => {
   clearInterval(purgeTimer);
+  clearInterval(staleTimer);
   server.close(() => pool.end().then(() => process.exit(0)));
 };
 process.on('SIGTERM', stop);

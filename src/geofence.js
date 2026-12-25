@@ -8,7 +8,27 @@ export function distanceM(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-export function isHome(home, pos) {
-  if (!home || !pos) return null;
-  return distanceM(home, pos) <= home.radius;
+// Marge de sortie : évite les entrées/sorties en rafale quand le GPS oscille au bord du cercle.
+export const LEAVE_MARGIN_M = 60;
+
+/** Le point est-il dans le lieu ? true / false / null (zone d'hystérésis : on ne tranche pas). */
+export function insidePlace(place, pos) {
+  const d = distanceM(place, pos);
+  if (d <= place.radius) return true;
+  if (d > place.radius + LEAVE_MARGIN_M) return false;
+  return null;
+}
+
+/** Lieu enregistré le plus proche qui contient le point (ou null). */
+export function placeAt(places, pos, slack = 0) {
+  let best = null;
+  let bestD = Infinity;
+  for (const p of places) {
+    const d = distanceM(p, pos);
+    if (d <= p.radius + slack && d < bestD) {
+      best = p;
+      bestD = d;
+    }
+  }
+  return best;
 }

@@ -2,74 +2,160 @@
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#16263A">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>locamille</title>
+  <link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <div id="map"></div>
+  <div id="map" aria-label="Carte"></div>
 
-  <aside id="panel">
-    <header>
-      <h1>locamille</h1>
+  <div class="map-tools" role="toolbar" aria-label="Outils de carte">
+    <button id="fit-all" class="tool" title="Voir tout le monde" aria-label="Voir tout le monde">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    </button>
+    <button id="center-sel" class="tool" title="Centrer sur la personne" aria-label="Centrer sur la personne">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    </button>
+  </div>
+
+  <!-- Placement d'un lieu : on déplace la carte sous la croix -->
+  <div id="placing" class="placing" hidden>
+    <div class="crosshair" aria-hidden="true"><span></span></div>
+    <div class="placing-bar">
+      <p>Déplacez la carte pour mettre le lieu sous la croix.</p>
+      <div class="placing-actions">
+        <button id="placing-cancel" class="btn ghost">Annuler</button>
+        <button id="placing-ok" class="btn primary">Placer ici</button>
+      </div>
+    </div>
+  </div>
+
+  <section id="sheet" class="sheet" data-snap="mid" aria-label="Panneau">
+    <div class="grip" id="grip" role="button" tabindex="0" aria-label="Agrandir ou réduire le panneau"><span></span></div>
+
+    <div class="people" id="people" role="tablist" aria-label="Téléphones"></div>
+
+    <header class="hero" id="hero">
+      <p class="who" id="hero-who"></p>
+      <h1 class="where" id="hero-where">Chargement</h1>
+      <p class="since" id="hero-since"></p>
+      <div class="chips" id="hero-chips"></div>
+      <div class="hero-actions">
+        <button id="ask" class="btn soft" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+          <span>Demander sa position</span>
+        </button>
+        <button id="rename" class="btn ghost" hidden>Renommer</button>
+      </div>
+      <p class="ask-note" id="ask-note" hidden></p>
     </header>
 
-    <section class="card">
-      <h2>Téléphones</h2>
-      <ul id="devices" class="devices"></ul>
-    </section>
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button role="tab" data-tab="day" aria-selected="true">Journée</button>
+      <button role="tab" data-tab="places" aria-selected="false">Lieux</button>
+      <button role="tab" data-tab="alerts" aria-selected="false">Alertes</button>
+    </nav>
 
-    <section id="status" class="card">
-      <div class="row"><h2 id="sel-name">–</h2><button id="rename" class="link" hidden>Renommer</button></div>
-      <div id="seen" class="seen">Chargement…</div>
-      <div class="stats">
-        <div><span class="label">Batterie</span><span id="batt">–</span></div>
-        <div><span class="label">Vitesse</span><span id="vel">–</span></div>
-        <div><span class="label">Précision</span><span id="acc">–</span></div>
-        <div id="home-box" hidden><span class="label">Maison</span><span id="home">–</span></div>
-      </div>
-    </section>
-
-    <section class="card">
-      <div class="row">
-        <h2>Période</h2>
-        <div id="period" class="seg" role="group" aria-label="Période">
-          <button data-h="6">6 h</button>
-          <button data-h="24">24 h</button>
-          <button data-h="168">7 j</button>
+    <div class="panes">
+      <!-- Journée -->
+      <section class="pane" data-pane="day">
+        <div class="daynav">
+          <button id="day-prev" class="icon-btn" aria-label="Jour précédent">‹</button>
+          <h2 id="day-title">Aujourd'hui</h2>
+          <button id="day-next" class="icon-btn" aria-label="Jour suivant">›</button>
         </div>
-      </div>
-      <h2>Batterie</h2>
-      <svg id="battchart" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Courbe de batterie"></svg>
-      <div id="battrange" class="muted small"></div>
-    </section>
+        <p class="day-summary" id="day-summary"></p>
+        <ol class="line" id="timeline"></ol>
+        <h3 class="sub">Batterie</h3>
+        <svg id="battchart" class="battchart" viewBox="0 0 320 70" preserveAspectRatio="none" role="img" aria-label="Batterie sur la journée"></svg>
+        <p class="muted small" id="battrange"></p>
+      </section>
 
-    <section id="zone-card" class="card" hidden>
-      <h2>Entrées / sorties maison</h2>
-      <ul id="zone" class="list"></ul>
-    </section>
+      <!-- Lieux -->
+      <section class="pane" data-pane="places" hidden>
+        <p class="pane-intro">Les lieux donnent un nom aux arrêts dans la journée et déclenchent les alertes d'arrivée et de départ.</p>
+        <ul class="places" id="places"></ul>
+        <button id="add-place" class="btn primary wide">Ajouter un lieu</button>
+      </section>
 
-    <section class="card grow">
-      <h2>Historique <span id="count" class="muted small"></span></h2>
-      <ul id="history" class="list"></ul>
-    </section>
-  </aside>
+      <!-- Alertes -->
+      <section class="pane" data-pane="alerts" hidden>
+        <div id="ntfy-status" class="notice"></div>
+        <form id="settings" class="settings">
+          <label class="toggle"><input type="checkbox" name="notifyPlaces"><span>Arrivées et départs des lieux</span></label>
+          <label class="toggle"><input type="checkbox" name="notifyBattery"><span>Batterie faible</span></label>
+          <label class="field">Seuil de batterie
+            <span class="inline"><input type="number" name="batteryThreshold" min="5" max="50" step="1"> %</span>
+          </label>
+          <label class="toggle"><input type="checkbox" name="notifyStale"><span>Téléphone silencieux</span></label>
+          <label class="field">Considérer silencieux après
+            <span class="inline"><input type="number" name="staleMinutes" min="10" max="1440" step="5"> min</span>
+          </label>
+          <div class="row-actions">
+            <button type="button" id="notify-test" class="btn ghost">Envoyer une notification de test</button>
+          </div>
+        </form>
+        <details class="howto">
+          <summary>Recevoir les alertes sur mon téléphone</summary>
+          <ol>
+            <li>Installez l'app <b>ntfy</b> (Play Store ou App Store).</li>
+            <li>Dans ntfy, ajoutez le serveur <code id="ntfy-url">…</code> avec l'identifiant fourni.</li>
+            <li>Abonnez-vous au sujet <code id="ntfy-topic">…</code>.</li>
+            <li>Touchez « Envoyer une notification de test » ci-dessus.</li>
+          </ol>
+        </details>
+      </section>
+    </div>
+  </section>
 
-  <dialog id="namer">
+  <!-- Nommer un téléphone -->
+  <dialog id="namer" class="dialog">
     <form method="dialog" id="namer-form">
-      <h3 id="namer-title">📱 Nouveau téléphone détecté</h3>
+      <h3 id="namer-title">Nouveau téléphone</h3>
       <p id="namer-info" class="muted small"></p>
-      <label for="namer-input">Comment l'appeler ?</label>
-      <input id="namer-input" maxlength="40" placeholder="ex. Tel de Léo" autocomplete="off" required>
-      <div class="actions">
-        <button type="button" id="namer-later" class="ghost">Plus tard</button>
-        <button type="submit" id="namer-save">Enregistrer</button>
+      <label class="field" for="namer-input">Comment l'appeler ?</label>
+      <input id="namer-input" maxlength="40" placeholder="Léo" autocomplete="off" required>
+      <div class="dialog-actions">
+        <button type="button" id="namer-later" class="btn ghost">Plus tard</button>
+        <button type="submit" class="btn primary">Enregistrer</button>
       </div>
     </form>
   </dialog>
+
+  <!-- Créer / modifier un lieu -->
+  <dialog id="placer" class="dialog">
+    <form method="dialog" id="place-form">
+      <h3 id="place-title">Nouveau lieu</h3>
+      <label class="field" for="place-name">Nom</label>
+      <input id="place-name" maxlength="40" placeholder="Collège" autocomplete="off" required>
+      <span class="field">Icône</span>
+      <div class="icons" id="place-icons" role="radiogroup" aria-label="Icône"></div>
+      <label class="field" for="place-radius">Rayon <output id="place-radius-out"></output></label>
+      <input id="place-radius" type="range" min="50" max="600" step="10" value="120">
+      <label class="toggle"><input type="checkbox" id="place-notify" checked><span>M'alerter des arrivées et départs</span></label>
+      <div class="dialog-actions">
+        <button type="button" id="place-delete" class="btn danger" hidden>Supprimer</button>
+        <span class="spacer"></span>
+        <button type="button" id="place-move" class="btn ghost" hidden>Déplacer</button>
+        <button type="button" id="place-cancel" class="btn ghost">Annuler</button>
+        <button type="submit" class="btn primary">Enregistrer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
