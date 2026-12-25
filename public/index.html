@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex, nofollow">
+  <title>locamille</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="map"></div>
+
+  <aside id="panel">
+    <header>
+      <h1>locamille</h1>
+      <select id="device" aria-label="Appareil"></select>
+    </header>
+
+    <section id="status" class="card">
+      <div id="seen" class="seen">Chargement…</div>
+      <div class="stats">
+        <div><span class="label">Batterie</span><span id="batt">–</span></div>
+        <div><span class="label">Vitesse</span><span id="vel">–</span></div>
+        <div><span class="label">Précision</span><span id="acc">–</span></div>
+        <div id="home-box" hidden><span class="label">Maison</span><span id="home">–</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row">
+        <h2>Période</h2>
+        <div id="period" class="seg" role="group" aria-label="Période">
+          <button data-h="6">6 h</button>
+          <button data-h="24">24 h</button>
+          <button data-h="168">7 j</button>
+        </div>
+      </div>
+      <h2>Batterie</h2>
+      <svg id="battchart" viewBox="0 0 300 80" preserveAspectRatio="none" role="img" aria-label="Courbe de batterie"></svg>
+      <div id="battrange" class="muted small"></div>
+    </section>
+
+    <section id="zone-card" class="card" hidden>
+      <h2>Entrées / sorties maison</h2>
+      <ul id="zone" class="list"></ul>
+    </section>
+
+    <section class="card grow">
+      <h2>Historique <span id="count" class="muted small"></span></h2>
+      <ul id="history" class="list"></ul>
+    </section>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="app.js"></script>
+</body>
+</html>

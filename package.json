@@ -1,0 +1,25 @@
+{
+  "name": "locamille",
+  "version": "1.0.0",
+  "description": "Récepteur OwnTracks (HTTP) + carte privée",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon --env-file=.env src/server.js",
+    "db:migrate": "node src/migrate.js"
+  },
+  "author": "",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.14"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "private": true
+}
